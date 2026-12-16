@@ -122,13 +122,19 @@ type HandlerFunc func(c *gin.Context) error
 func Handle(h HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := h(c); err != nil {
-			RespondError(c, err)
+			_ = c.Error(err)
+			if !c.Writer.Written() {
+				RespondError(c, err)
+			}
 		}
 	}
 }
 
 func AbortWithError(c *gin.Context, err error) {
-	RespondError(c, err)
+	_ = c.Error(err)
+	if !c.Writer.Written() {
+		RespondError(c, err)
+	}
 	c.Abort()
 }
 ```
