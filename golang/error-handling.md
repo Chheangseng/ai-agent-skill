@@ -109,8 +109,54 @@ type ErrorResponse struct {
 }
 ```
 
-## 5. Centralized Gin Error Mapper & Panic Recovery (`internal/platform/httpx`)
-Map all errors in a single place—never hand-craft ad-hoc `c.JSON(500, gin.H{"error": err.Error()})` responses in handlers:
+## 5. Handler Wrapper & Middleware Error Flow (`internal/platform/httpx`)
+Handlers must return `error` and be wrapped with `httpx.Handle`; middlewares must stop the chain with `httpx.AbortWithError`. Never hand-craft ad-hoc `c.JSON(500, gin.H{"error": err.Error()})` responses in handlers or middlewares:
+
+```go
+package httpx
+
+import "github.com/gin-gonic/gin"
+
+type HandlerFunc func(c *gin.Context) error
+
+func Handle(h HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if err := h(c); err != nil {
+			RespondError(c, err)
+		}
+	}
+}
+
+func AbortWithError(c *gin.Context, err error) {
+	RespondError(c, err)
+	c.Abort()
+}
+```
+
+Usage:
+```go
+// Route registration
+r.GET("/users/:id", httpx.Handle(userHandler.GetByID))
+
+// Handler: return errors directly
+func (h *Handler) GetByID(c *gin.Context) error {
+	u, err := h.svc.GetByID(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		return err
+	}
+	c.JSON(http.StatusOK, u)
+	return nil
+}
+
+// Middleware: abort the chain on error
+if token == "" {
+	httpx.AbortWithError(c, auth.ErrUnauthorized())
+	return
+}
+```
+
+## 6. Centralized Gin Error Mapper & Panic Recovery (`internal/platform/httpx`)
+`httpx.RespondError(c *gin.Context, err error)` maps all errors in one place:
 
 - **`*apperr.AppError`:** Extract via `errors.As`, map `Category` → HTTP status (`CategoryNotFound` → `404`, `CategoryConflict` → `409`, `CategoryBadRequest` → `400`, `CategoryUnauthorized` → `401`, `CategoryForbidden` → `403`, `CategoryInternal` → `500`), and serialize `ErrorResponse`.
 - **`validator.ValidationErrors`:** Extract via `errors.As`, return `400 Bad Request` (`COMMON_VALIDATION_ERROR`), and populate `details` with `FieldError{Field, Message}`.
